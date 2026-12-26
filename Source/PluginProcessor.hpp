@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <fstream>
+#include <limits>
 
 #include <solidfuel/solidfuel.hpp>
 
@@ -150,7 +151,9 @@ private:
     SpiralAlgorithm spiral_algorithm_{&parameters_.spiral_parameters};
     AlgorithmBase *algo_obj_ = nullptr;
 
-    double last_scheduled_slot_number_ = -1.0;
+    // Positions are negative while the host counts in.
+    static constexpr double no_position = std::numeric_limits<double>::lowest();
+    double last_scheduled_slot_number_ = no_position;
 
     bool last_play_state_ = false;
 
@@ -160,7 +163,7 @@ private:
 
     // position when processBlock was last called.
     // Used to detect looping.
-    double last_position_ = -1;
+    double last_position_ = no_position;
 
     double fake_clock_sample_count_ = 0;
 

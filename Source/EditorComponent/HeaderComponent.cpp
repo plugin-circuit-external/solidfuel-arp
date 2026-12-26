@@ -67,7 +67,7 @@ void HeaderComponent::showMenu_() {
 
     menu.addItem(1, "About");
 
-    menu.showMenuAsync({}, [this](int r) { processMenu_(r); });
+    menu.showMenuAsync({}, [safe = juce::Component::SafePointer<HeaderComponent>(this)](int r) { if (safe) safe->processMenu_(r); });
 
 }
 

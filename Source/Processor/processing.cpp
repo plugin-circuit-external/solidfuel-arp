@@ -51,7 +51,7 @@ void PluginProcessor::prepareToPlay (double sampleRate, int) {
 
     DBGLOG("PREPARE called");
     sample_rate_ = sampleRate;
-    last_position_ = -1;
+    last_position_ = no_position;
     parameters_.publish();
 
     // The audio thread should not have to allocate.
@@ -127,7 +127,7 @@ void PluginProcessor::update_algorithm(int new_algo) {
             pd.is_playing = position->getIsPlaying() && position->getPpqPosition().hasValue();
 
             auto hostBpm = position->getBpm();
-            if (hostBpm && *hostBpm > 0) {
+            if (hostBpm && *hostBpm > 0 && *hostBpm < 1e5) {
                 bpm = *hostBpm;
             }
             auto host_time_sig = position->getTimeSignature();
@@ -247,7 +247,7 @@ void PluginProcessor::schedule_note(double current_pos, double slot_number,
 void PluginProcessor::reset_data(bool clear_incoming) {
     DBGLOG("   reset_data called");
 
-    last_scheduled_slot_number_ = -1.0;
+    last_scheduled_slot_number_ = no_position;
     scheduled_notes_.clearQuick();
     //active_notes_.clearQuick();
 
@@ -485,6 +485,7 @@ void PluginProcessor::processMidi(int sample_count, int64 tick_count,
             if (offset < sample_count - 2 || sample_count <= 2) {
                 auto msg = maybe_play_note(scheduled_notes_[0].slot_number, scheduled_notes_[0].start );
                 if (msg) {
+                    offset = juce::jmin(offset, sample_count - 1);
                     DBGLOG("--- Adding msg to buffer at offset ", offset);
                     midiBuffer.addEvent(*msg, offset);
                 }

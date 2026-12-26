@@ -24,6 +24,8 @@ In the engine:
 - Notes that sound are ended after a reset or a restart by the host. They kept sounding.
 - Note-offs never get a negative position. That happened when the song stopped in a short block.
 - Blocks of one or two samples play notes, too.
+- Notes play at positions below 0, while the host counts in.
+- The audio thread doesn't allocate. The random numbers are the same ones.
 - Without a position from the host the plugin uses its own clock, as when the song is stopped.
 - The options and the seed are `juce::Value`s that the audio thread read while the editor changed them. It gets copies in atomics
   now, and the three algorithms exist from the start.

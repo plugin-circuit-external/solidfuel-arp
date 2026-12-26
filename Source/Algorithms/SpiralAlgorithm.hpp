@@ -17,6 +17,8 @@
 
 #include "../Starp.hpp"
 
+#include <array>
+
 
 class SpiralAlgorithm : public AlgorithmBase {
 
@@ -30,7 +32,18 @@ private:
 
     int last_slot = 0;
 
-    juce::Array<int> index_map_;
+    // At most twice the number of keys, so that the audio thread doesn't have to allocate.
+    struct IndexMap {
+        std::array<int, 256> items{};
+        int count = 0;
+
+        void add(int index) { if (count < int(items.size())) items[size_t(count++)] = index; }
+        void clearQuick() { count = 0; }
+        bool isEmpty() const { return count == 0; }
+        int size() const { return count; }
+        int operator[](int i) const { return i >= 0 && i < count ? items[size_t(i)] : 0; }
+    };
+    IndexMap index_map_;
 
 
     void update_parameters() {
