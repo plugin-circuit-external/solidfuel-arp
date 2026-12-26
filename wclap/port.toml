@@ -1,0 +1,28 @@
+version = "0.3.0"
+title = "solidArp"
+description = "Random arpeggiator that plays the same pattern every time"
+authors = ["Solid Fuel"]
+license = "GPL-3.0-or-later"
+
+[upstream]
+repository = "https://github.com/SolidFuel/Arp"
+version = "0.3.0"
+commit = "7ab516f32783bab4438d08b06a6c806ead4aa1af"
+changes = "Built for WebAssembly, with the editor as a separate web module. Notes end after their length in samples instead of the system's clock, and no longer hang when the host resets."
+
+[[component]]
+name = "SolidFuel CommonComponents"
+license = "GPL-3.0-or-later"
+url = "https://github.com/SolidFuel/CommonComponents"
+revision = "af4787d145a4c559d439706fc7ec532dde12eefe"
+copyright = ["Copyright (C) 2023 Solid Fuel"]
+paths = ["common/solidfuel"]
+notice = ["common/LICENSE"]
+
+[[component]]
+name = "TinySHA1"
+license = "ISC"
+url = "https://github.com/mohaps/TinySHA1"
+copyright = ["Copyright (c) 2012-22 SAURAV MOHAPATRA <mohaps@gmail.com>"]
+paths = ["external/TinySHA1"]
+notice = ["wclap/licenses/TinySHA1.txt"]

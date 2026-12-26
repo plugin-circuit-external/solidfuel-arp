@@ -19,6 +19,7 @@
 #include "position_data.hpp"
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <atomic>
 #include <fstream>
 
 #include <solidfuel/solidfuel.hpp>
@@ -66,6 +67,7 @@ public:
     //==========================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    void reset() override { stop_all_notes_ = true; }
 
 
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -127,13 +129,26 @@ private:
     // to send the note-off
     juce::Array<played_note> active_notes_;
 
+    // The next block ends all active notes and forgets the incoming ones.
+    std::atomic<bool> stop_all_notes_{false};
+
+    // Used within a block only, kept so that they don't allocate every time.
+    juce::MidiBuffer new_buffer_;
+    juce::Array<played_note> new_notes_;
+
+    // Samples since the start. The end of a note is computed from it.
+    int64 sample_clock_ = 0;
+    int64 get_ticks() const;
+
     // Notes we are waiting to send the note-on for.
     juce::Array<schedule> scheduled_notes_;
 
 
-    bool algo_changed_ = false;
     void update_algorithm(int new_algo);
-    std::unique_ptr<AlgorithmBase> algo_obj_;
+    RandomAlgorithm random_algorithm_{&parameters_.random_parameters};
+    LinearAlgorithm linear_algorithm_{&parameters_.linear_parameters};
+    SpiralAlgorithm spiral_algorithm_{&parameters_.spiral_parameters};
+    AlgorithmBase *algo_obj_ = nullptr;
 
     double last_scheduled_slot_number_ = -1.0;
 
@@ -142,11 +157,6 @@ private:
     double getSpeedFactor(double bpm, 
         const juce::AudioPlayHead::TimeSignature &time_sig);
     double getGate(double slot);
-
-    // Last time in millisecs that processBlock was called.
-    // Used to detect bypass. If we haven't been called in
-    // 100 ms then assume we've been bypassed.
-    long long last_block_call_ = -1;
 
     // position when processBlock was last called.
     // Used to detect looping.
@@ -163,12 +173,15 @@ private:
 
     void reset_data(bool clear_incoming = true);
 
+    void set_algorithm(int algo);
     void parseCurrentXml(const juce::XmlElement * elem);
     void parseOriginalXml(const juce::XmlElement * elem);
 
+#if !SOLIDARP_HEADLESS
     juce::SharedResourcePointer<juce::TooltipWindow> tooltipWindow;
+#endif
 
-    ValueListener algo_listener_;
+    ValueListener publish_listener_;
 
 public:
     ProcessorParameters* getParameters() { return &parameters_; }

@@ -12,12 +12,16 @@
 
 #pragma once
 
+#include <atomic>
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "HashRandom.hpp"
 
 #include "Starp.hpp"
 
+// The juce::Values belong to the message thread. publish() copies them for
+// the audio thread, which only reads the "live" ones.
 struct RandomParameters {
     // Even with the L suffix it uses a 32 bit int. So
     // need to cast to int64 intentionally.
@@ -26,6 +30,13 @@ struct RandomParameters {
 
     juce::Value replace{juce::var{false}};
     bool get_replace() const { return bool(replace.getValue()); }
+
+    std::atomic<juce::int64> live_seed{0};
+    std::atomic<bool> live_replace{false};
+    void publish() {
+        live_seed = get_seed();
+        live_replace = get_replace();
+    }
 
     void pick_new_key() {
         juce::Random rng{};
@@ -44,6 +55,15 @@ struct LinearParameters {
 
     juce::Value restart{juce::var{false}};
     bool get_restart() const { return bool(restart.getValue()); }
+
+    std::atomic<int> live_direction{Up};
+    std::atomic<bool> live_zigzag{false};
+    std::atomic<bool> live_restart{false};
+    void publish() {
+        live_direction = get_direction();
+        live_zigzag = get_zigzag();
+        live_restart = get_restart();
+    }
 };
 
 struct SpiralParameters {
@@ -55,4 +75,11 @@ struct SpiralParameters {
 
     juce::Value direction{In};
     int get_direction() const { return int(direction.getValue()); }
+
+    std::atomic<int> live_start_position{Top};
+    std::atomic<int> live_direction{In};
+    void publish() {
+        live_start_position = get_start_position();
+        live_direction = get_direction();
+    }
 };

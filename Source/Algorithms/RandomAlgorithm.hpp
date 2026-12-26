@@ -18,7 +18,6 @@
 #include "../HashRandom.hpp"
 #include "../Starp.hpp"
 
-#include <solidfuel/solidfuel.hpp>
 
 
 
@@ -39,16 +38,6 @@ public:
 
     RandomAlgorithm(RandomParameters *p) : p_(p) {
 
-        seed_listener_.onChange = [this](juce::Value &) {
-            update_parameters();
-        };
-        p_->seed_value.addListener(&seed_listener_);
-
-        replace_listener_.onChange = [this](juce::Value &) {
-            update_parameters();
-        };        
-        p_->replace.addListener(&replace_listener_);
-
         update_parameters();
     }
 
@@ -64,6 +53,8 @@ public:
     int getNextNote(double timeline_slot, const juce::SortedSet<int> &notes, bool notes_changed) override {
 
         DBGLOG("Random GETNEXTNOTE called slot = ", int(timeline_slot), " changed = ", notes_changed)
+
+        update_parameters();
 
         if (notes_changed || available_notes.isEmpty()) {
             available_notes.clearQuick();
@@ -90,23 +81,13 @@ public:
         return last_note;
     }
 
-    ~RandomAlgorithm() override {
-        // We don't own the p_, so it might out live us.
-        // explicitly remove the listener.
-        p_->seed_value.removeListener(&seed_listener_);
-        p_->replace.removeListener(&replace_listener_);
-    }
-
 private :
-
-    solidfuel::ValueListener seed_listener_;
-    solidfuel::ValueListener replace_listener_;
 
     void update_parameters() {
         DBGLOG("RandomAlgorithm::update_parameters called")
-        seed_ = p_->get_seed();
+        seed_ = p_->live_seed;
         DBGLOG("RandomAlgorithm::update_parameters seed done")
-        replace_ = p_->get_replace();
+        replace_ = p_->live_replace;
         DBGLOG("RandomAlgorithm::update_parameters replace done")
     }
 

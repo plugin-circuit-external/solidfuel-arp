@@ -17,9 +17,6 @@
 
 #include "../Starp.hpp"
 
-#include <solidfuel/solidfuel.hpp>
-
-using namespace solidfuel;
 
 class SpiralAlgorithm : public AlgorithmBase {
 
@@ -36,38 +33,21 @@ private:
     juce::Array<int> index_map_;
 
 
-    ValueListener direction_listener_;
-    ValueListener start_position_listener_;
-
     void update_parameters() {
         DBGLOG("SpiralAlgorithm::update_parameters called")
-        direction = p_->get_direction();
-        start_position = p_->get_start_position();
-        index_map_.clearQuick();
+        const int new_direction = p_->live_direction;
+        const int new_start_position = p_->live_start_position;
+        if (new_direction != direction || new_start_position != start_position) {
+            direction = new_direction;
+            start_position = new_start_position;
+            index_map_.clearQuick();
+        }
         DBGLOG("   direction = ", direction, "; start =", start_position)
     }
 
 public :
     SpiralAlgorithm(SpiralParameters * p) : p_{p} {
         update_parameters();
-
-        direction_listener_.onChange = [this](juce::Value &) {
-            update_parameters();
-        };
-
-        p_->direction.addListener(&direction_listener_);
-
-        start_position_listener_.onChange = [this](juce::Value &) {
-            update_parameters();
-        };
-
-        p_->start_position.addListener(&start_position_listener_);
-
-    }
-
-    ~SpiralAlgorithm() override {
-        p_->direction.removeListener(&direction_listener_);
-        p_->start_position.removeListener(&start_position_listener_);
     }
 
     Algorithm get_algo() const override { return Algorithm::Spiral; }
@@ -78,6 +58,8 @@ public :
     }
 
     int getNextNote(double slot, const juce::SortedSet<int> &notes, bool notes_changed) override {
+
+        update_parameters();
 
         auto note_count = notes.size();
 

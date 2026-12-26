@@ -11,7 +11,9 @@
  ****/
 
 #include "../PluginProcessor.hpp"
+#if !SOLIDARP_HEADLESS
 #include "../PluginEditor.hpp"
+#endif
 #include "../Starp.hpp"
 
 #include "version.hpp"
@@ -27,8 +29,15 @@ PluginProcessor::PluginProcessor() : /* juce::AudioProcessor(getDefaultPropertie
 
 
 
-    algo_listener_.onChange = [this](juce::Value &) { algo_changed_ = true; };
-    parameters_.algorithm_index.addListener(&algo_listener_);
+    publish_listener_.onChange = [this](juce::Value &) { parameters_.publish(); };
+    for (auto *value : { &parameters_.algorithm_index,
+            &parameters_.random_parameters.seed_value, &parameters_.random_parameters.replace,
+            &parameters_.linear_parameters.direction, &parameters_.linear_parameters.zigzag,
+            &parameters_.linear_parameters.restart,
+            &parameters_.spiral_parameters.direction, &parameters_.spiral_parameters.start_position }) {
+        value->addListener(&publish_listener_);
+    }
+    parameters_.publish();
 
     DBGLOG("Finished Processor Constructor")
 
@@ -58,7 +67,11 @@ juce::AudioProcessor::BusesProperties PluginProcessor::getDefaultProperties() {
 juce::AudioProcessorEditor* PluginProcessor::createEditor() {
 
     DBGLOG("------- Setting Up Editor -----------");
+#if SOLIDARP_HEADLESS
+    return nullptr;
+#else
     return new PluginEditor (*this);
+#endif
 }
 
 
@@ -116,6 +129,20 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& destData) {
 }
 
 //============================================================================
+// Translates the deprecated algorithms. Anything unknown becomes Random.
+void PluginProcessor::set_algorithm(int algo) {
+    if (algo == Algorithm::AlgUp || algo == Algorithm::AlgDown) {
+        parameters_.linear_parameters.direction = algo == Algorithm::AlgUp ?
+            LinearParameters::Direction::Up : LinearParameters::Direction::Down;
+        parameters_.linear_parameters.zigzag = false;
+        algo = Algorithm::Linear;
+    } else if (algo != Algorithm::Linear && algo != Algorithm::Spiral) {
+        algo = Algorithm::Random;
+    }
+    parameters_.algorithm_index = algo;
+}
+
+//============================================================================
 void PluginProcessor::parseCurrentXml(const juce::XmlElement * elem) {
 
     DBGLOG("PluginProcessor::parseCurrentXml called")
@@ -130,7 +157,8 @@ void PluginProcessor::parseCurrentXml(const juce::XmlElement * elem) {
     child = elem->getChildByName("LinearParameters");
     if (child) {
         parameters_.linear_parameters.direction = 
-            child->getIntAttribute("direction", LinearParameters::Direction::Up);
+            juce::jlimit<int>(LinearParameters::Direction::Up, LinearParameters::Direction::Down,
+                child->getIntAttribute("direction", LinearParameters::Direction::Up));
         parameters_.linear_parameters.zigzag = 
             child->getBoolAttribute("zigzag", false);
         parameters_.linear_parameters.restart = 
@@ -142,9 +170,11 @@ void PluginProcessor::parseCurrentXml(const juce::XmlElement * elem) {
     child = elem->getChildByName("SpiralParameters");
     if (child) {
         parameters_.spiral_parameters.direction = 
-            child->getIntAttribute("direction", SpiralParameters::Direction::In);
+            juce::jlimit<int>(SpiralParameters::Direction::In, SpiralParameters::Direction::OutIn,
+                child->getIntAttribute("direction", SpiralParameters::Direction::In));
         parameters_.spiral_parameters.start_position = 
-            child->getIntAttribute("start_position", SpiralParameters::StartPosition::Top);
+            juce::jlimit<int>(SpiralParameters::StartPosition::Bottom, SpiralParameters::StartPosition::Top,
+                child->getIntAttribute("start_position", SpiralParameters::StartPosition::Top));
     }
 
     DBGLOG(" -- spiral done")
@@ -161,8 +191,7 @@ void PluginProcessor::parseCurrentXml(const juce::XmlElement * elem) {
     parameters_.random_parameters.seed_value = 
         elem->getStringAttribute("key", juce::String{parameters_.get_random_seed()})
             .getLargeIntValue();
-    parameters_.algorithm_index = 
-        elem->getIntAttribute("algorithm", Algorithm::Random);
+    set_algorithm(elem->getIntAttribute("algorithm", Algorithm::Random));
 
     DBGLOG(" -- others done")
 
@@ -189,18 +218,7 @@ void PluginProcessor::parseOriginalXml(const juce::XmlElement * xml) {
                 xml->getStringAttribute("key", juce::String{parameters_.get_random_seed()})
                         .getLargeIntValue();
             
-            auto algo = xml->getIntAttribute("algorithm", Algorithm::Random);
-            DBGLOG("   input algo = ", algo)
-            if (algo == Algorithm::AlgDown ) {
-                algo = Algorithm::Linear;
-                parameters_.linear_parameters.direction = LinearParameters::Direction::Down;
-                parameters_.linear_parameters.zigzag = false;
-            } else if (algo == Algorithm::AlgUp ) {
-                algo = Algorithm::Linear;
-                parameters_.linear_parameters.direction = LinearParameters::Direction::Up;
-                parameters_.linear_parameters.zigzag = false;
-            }
-            parameters_.algorithm_index.setValue(algo);
+            set_algorithm(xml->getIntAttribute("algorithm", Algorithm::Random));
             DBGLOG("   final algo = ", parameters_.get_algo_index())
         }
 }
@@ -227,6 +245,7 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes) {
         } else {
             parseOriginalXml(xml.get());
         }
+        parameters_.publish();
 
     }  else {
         DBGLOG("   NO XML decoded")

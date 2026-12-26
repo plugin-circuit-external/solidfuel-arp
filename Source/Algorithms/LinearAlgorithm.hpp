@@ -17,9 +17,6 @@
 
 #include "../Starp.hpp"
 
-#include <solidfuel/solidfuel.hpp>
-
-using namespace solidfuel;
 
 
 class LinearAlgorithm : public AlgorithmBase {
@@ -36,44 +33,16 @@ private:
     int last_slot = 0;
 
 
-    ValueListener direction_listener_;
-    ValueListener zigzag_listener_;
-    ValueListener restart_listener_;
-
     void update_parameters() {
         DBGLOG("LinearAlgorithm::update_parameters called")
-        direction = p_->get_direction();
-        zigzag = p_->get_zigzag();
-        restart = p_->get_restart();
+        direction = p_->live_direction;
+        zigzag = p_->live_zigzag;
+        restart = p_->live_restart;
     }
 
 public :
     LinearAlgorithm(LinearParameters * p) : p_{p} {
         update_parameters();
-
-        direction_listener_.onChange = [this](juce::Value &) {
-            update_parameters();
-        };
-
-        p_->direction.addListener(&direction_listener_);
-
-        zigzag_listener_.onChange = [this](juce::Value &) {
-            update_parameters();
-        };
-
-        p_->zigzag.addListener(&zigzag_listener_);
-
-        restart_listener_.onChange = [this](juce::Value &) {
-            update_parameters();
-        };
-
-        p_->restart.addListener(&restart_listener_);
-    }
-
-    ~LinearAlgorithm() override {
-        p_->direction.removeListener(&direction_listener_);
-        p_->zigzag.removeListener(&zigzag_listener_);
-        p_->restart.removeListener(&restart_listener_);
     }
 
     Algorithm get_algo() const override { return Algorithm::Linear; }
@@ -81,6 +50,8 @@ public :
     int getNextNote(double slot, const juce::SortedSet<int> &notes, bool notes_changed) override {
 
         DBGLOG("Linear GETNEXTNOTE called slot = ", int(slot), " changed = ", notes_changed)
+
+        update_parameters();
 
         auto note_count = notes.size();
 

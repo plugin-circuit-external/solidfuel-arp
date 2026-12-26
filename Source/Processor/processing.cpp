@@ -11,7 +11,9 @@
  ****/
 
 #include "../PluginProcessor.hpp"
+#if !SOLIDARP_HEADLESS
 #include "../PluginEditor.hpp"
+#endif
 #include "../Starp.hpp"
 
 #include <iomanip>
@@ -37,20 +39,32 @@ bool operator<(const schedule& lhs, const schedule& rhs) { return lhs.start < rh
 
 
 //============================================================================
+// Counting samples instead of reading the system's clock, notes have the right
+// length however fast the host asks for blocks.
+int64 PluginProcessor::get_ticks() const {
+    return int64(double(sample_clock_) * double(juce::Time::getHighResolutionTicksPerSecond()) / sample_rate_);
+}
+
+//============================================================================
 //============================================================================
 void PluginProcessor::prepareToPlay (double sampleRate, int) {
 
     DBGLOG("PREPARE called");
     sample_rate_ = sampleRate;
     last_position_ = -1;
-    algo_changed_ = true;
+    parameters_.publish();
 
-    // This will finesse the bypass logic so we don't reset again.
-    last_block_call_ = juce::Time::currentTimeMillis();
+    // The audio thread should not have to allocate.
+    new_buffer_.ensureSize(32768);
+    incoming_notes_.ensureStorageAllocated(128);
+    active_notes_.ensureStorageAllocated(256);
+    new_notes_.ensureStorageAllocated(256);
+    scheduled_notes_.ensureStorageAllocated(16);
 
     DBGLOG("HiResTimer = ", juce::Time::getHighResolutionTicksPerSecond())
 
     reset_data();
+    stop_all_notes_ = true;
 
 }
 
@@ -60,9 +74,8 @@ void PluginProcessor::releaseResources()
     // spare memory, etc.
 
     DBGLOG("RELEASE called");
-    incoming_notes_.clear();
-    active_notes_.clear();
-    scheduled_notes_.clear();
+    // The notes that still sound get their note-off in the next block.
+    stop_all_notes_ = true;
 
 }
 
@@ -74,29 +87,20 @@ void PluginProcessor::update_algorithm(int new_algo) {
     if (!algo_obj_ || algo_obj_->get_algo() != new_algo) {
         DBGLOG("Changing to new algorithm # ", new_algo);
 
-        // AlgUp and Down will only show up if setStateInformation is
-        // somehow flawed. But lets be cautions.
+        // setStateInformation has already replaced AlgUp and AlgDown.
         switch (new_algo) {
             case Algorithm::Random :
-                algo_obj_ = std::make_unique<RandomAlgorithm>(&parameters_.random_parameters);
-                break;
-            case Algorithm::AlgUp :
-                parameters_.linear_parameters.direction = LinearParameters::Direction::Up;
-                parameters_.linear_parameters.zigzag = false;
-                parameters_.algorithm_index = Algorithm::Linear;
-                algo_obj_ = std::make_unique<LinearAlgorithm>(&parameters_.linear_parameters);
-                break;
-            case Algorithm::AlgDown :
-                parameters_.linear_parameters.direction = LinearParameters::Direction::Down;
-                parameters_.linear_parameters.zigzag = false;
-                parameters_.algorithm_index = Algorithm::Linear;
-                algo_obj_ = std::make_unique<LinearAlgorithm>(&parameters_.linear_parameters);
+            default :
+                random_algorithm_ = RandomAlgorithm(&parameters_.random_parameters);
+                algo_obj_ = &random_algorithm_;
                 break;
             case Algorithm::Linear :
-                algo_obj_ = std::make_unique<LinearAlgorithm>(&parameters_.linear_parameters);
+                linear_algorithm_ = LinearAlgorithm(&parameters_.linear_parameters);
+                algo_obj_ = &linear_algorithm_;
                 break;
             case Algorithm::Spiral :
-                algo_obj_ = std::make_unique<SpiralAlgorithm>(&parameters_.spiral_parameters);
+                spiral_algorithm_ = SpiralAlgorithm(&parameters_.spiral_parameters);
+                algo_obj_ = &spiral_algorithm_;
                 break;
         }
 
@@ -112,16 +116,18 @@ void PluginProcessor::update_algorithm(int new_algo) {
     juce::AudioPlayHead::TimeSignature time_sig{4, 4};
 
     pd.tick_count = tick_count;
+    pd.is_playing = false;
 
     auto *play_head = getPlayHead();
 
     if (play_head) {
         auto position = play_head->getPosition();
         if (position) {
-            pd.is_playing = position->getIsPlaying();
+            // Without a position the clock below is used.
+            pd.is_playing = position->getIsPlaying() && position->getPpqPosition().hasValue();
 
             auto hostBpm = position->getBpm();
-            if (hostBpm) {
+            if (hostBpm && *hostBpm > 0) {
                 bpm = *hostBpm;
             }
             auto host_time_sig = position->getTimeSignature();
@@ -166,7 +172,7 @@ std::optional<juce::MidiMessage> PluginProcessor::maybe_play_note(
 
     int note_prob = parameters_.probability->get();
 
-    HashRandom prob_rng{"Probability", parameters_.get_random_seed(), for_slot};
+    HashRandom prob_rng{"Probability", parameters_.random_parameters.live_seed.load(), for_slot};
     if (prob_rng.nextInt(0, 101) > note_prob ) {
         return std::nullopt;
     }
@@ -182,7 +188,7 @@ std::optional<juce::MidiMessage> PluginProcessor::maybe_play_note(
         int note_velocity = parameters_.velocity->get();
 
         if (range > 0)  {
-            HashRandom vel_rng{"Velocity", parameters_.get_random_seed(), for_slot};
+            HashRandom vel_rng{"Velocity", parameters_.random_parameters.live_seed.load(), for_slot};
 
 
             int max = juce::jmin(128, note_velocity + range); 
@@ -214,7 +220,7 @@ std::optional<juce::MidiMessage> PluginProcessor::maybe_play_note(
 void PluginProcessor::schedule_note(double current_pos, double slot_number, 
                     bool can_advance) {
 
-    HashRandom rng{"Humanize", parameters_.get_random_seed(), slot_number};
+    HashRandom rng{"Humanize", parameters_.random_parameters.live_seed.load(), slot_number};
 
     auto advance = parameters_.timing_advance->get() * can_advance;
     float variance = rng.nextFloat(
@@ -257,7 +263,7 @@ void PluginProcessor::reset_data(bool clear_incoming) {
 void PluginProcessor::processBlock (juce::AudioBuffer<double>& buffer,
                                     juce::MidiBuffer& midiBuffer) {
 
-    auto ticks = juce::Time::getHighResolutionTicks();
+    auto ticks = get_ticks();
 
     //DBGLOG("--- ProcessBlock START")
 
@@ -277,7 +283,7 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     //DBGLOG("--- ProcessBlock START")
 
-    auto ticks = juce::Time::getHighResolutionTicks();
+    auto ticks = get_ticks();
 
     auto sample_count = buffer.getNumSamples();
 
@@ -292,10 +298,7 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 void PluginProcessor::processMidi(int sample_count, int64 tick_count,
                 juce::MidiBuffer& midiBuffer ) {
 
-    if (algo_changed_) {
-        algo_changed_ = false;
-        update_algorithm(parameters_.get_algo_index());
-    }
+    update_algorithm(parameters_.live_algo_index);
 
     update_position_data(tick_count);
 
@@ -362,7 +365,16 @@ void PluginProcessor::processMidi(int sample_count, int64 tick_count,
 
 
     // === Read Midi Messages and update incoming_notes_ set
-    juce::MidiBuffer newBuffer;
+    auto &newBuffer = new_buffer_;
+    newBuffer.clear();
+
+    if (stop_all_notes_.exchange(false)) {
+        for (const auto &note : active_notes_) {
+            newBuffer.addEvent(juce::MidiMessage::noteOff (1, note.note_value), 0);
+        }
+        active_notes_.clearQuick();
+        reset_data();
+    }
 
     // These are used if debug is set
     int on_count = 0;
@@ -395,7 +407,8 @@ void PluginProcessor::processMidi(int sample_count, int64 tick_count,
 
     midiBuffer.swapWith(newBuffer);
 
-    juce::Array<played_note> new_notes{};
+    auto &new_notes = new_notes_;
+    new_notes.clearQuick();
 
     //DBGLOG("input buffer processed")
 
@@ -412,11 +425,11 @@ void PluginProcessor::processMidi(int sample_count, int64 tick_count,
             // We stopped, so turn all active notes off
             DBGLOG("stop ", note_value, " @ ", 2);
             midiBuffer.addEvent(
-                juce::MidiMessage::noteOff (1, note_value), sample_count - 2);
+                juce::MidiMessage::noteOff (1, note_value), juce::jmax(0, sample_count - 2));
             stop_count += 1;
         } else if ( end_buffer > end_tick ) {
             // This is the number of samples into the buffer where the note should turn off.
-            int offset = int((end_tick - end_buffer) / pd.ticks_per_slot);
+            int offset = juce::jmax(0, int((end_tick - end_buffer) / pd.ticks_per_slot));
             DBGLOG("stop ", note_value, " @ ", offset);
             midiBuffer.addEvent(juce::MidiMessage::noteOff (1, note_value), offset);
             stop_count += 1;
@@ -468,7 +481,8 @@ void PluginProcessor::processMidi(int sample_count, int64 tick_count,
 
             // if the note happens right at the end of the buffer, weird things happen.
             // So, don't play it now, wait for the next buffer.
-            if (offset < sample_count - 2) {
+            // Blocks this short would wait forever.
+            if (offset < sample_count - 2 || sample_count <= 2) {
                 auto msg = maybe_play_note(scheduled_notes_[0].slot_number, scheduled_notes_[0].start );
                 if (msg) {
                     DBGLOG("--- Adding msg to buffer at offset ", offset);
@@ -497,7 +511,7 @@ void PluginProcessor::processMidi(int sample_count, int64 tick_count,
         fake_clock_sample_count_ += sample_count;
     }
 
-    last_block_call_ = juce::Time::currentTimeMillis();
+    sample_clock_ += sample_count;
 
     //DBGLOG("-- Done")
 
@@ -543,7 +557,7 @@ double PluginProcessor:: getSpeedFactor(double bpm, const juce::AudioPlayHead::T
 double PluginProcessor::getGate(double slot) {
 
     DBGLOG("--- getGate called = ", slot)
-    HashRandom rng{"Gate", parameters_.get_random_seed(), slot};
+    HashRandom rng{"Gate", parameters_.random_parameters.live_seed.load(), slot};
     auto base = parameters_.gate->get() / 100.0f;
     auto range = parameters_.gate_range->get() / 100.0f;
 

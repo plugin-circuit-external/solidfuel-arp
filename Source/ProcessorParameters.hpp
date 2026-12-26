@@ -35,6 +35,15 @@ struct ProcessorParameters  {
     juce::Value algorithm_index{juce::var{Algorithm::Random}};
     int get_algo_index() const { return int(algorithm_index.getValue()); }
 
+    // Message thread: hand all of the above to the audio thread.
+    std::atomic<int> live_algo_index{Algorithm::Random};
+    void publish() {
+        random_parameters.publish();
+        linear_parameters.publish();
+        spiral_parameters.publish();
+        live_algo_index = get_algo_index();
+    }
+
     // These are automatable and will live in the Value Tree
     juce::AudioParameterChoice* speed;
     juce::AudioParameterFloat*  gate;

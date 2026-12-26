@@ -86,6 +86,10 @@ void HeaderComponent::showAboutBox_() {
     options.dialogTitle = "ABOUT " + PLUGIN_NAME_UPPER;
     options.content = juce::OptionalScopedPointer<juce::Component>(te, true);
 
+#if JUCE_WASM // no window system that could draw a title bar with its close button
+    options.useNativeTitleBar = false;
+#endif
+
     options.launchAsync();
 
 }
