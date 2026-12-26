@@ -19,9 +19,11 @@
 #include "position_data.hpp"
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <algorithm>
 #include <atomic>
 #include <fstream>
 #include <limits>
+#include <vector>
 
 #include <solidfuel/solidfuel.hpp>
 
@@ -120,7 +122,7 @@ private:
 
     // Set of notes we can choose from if we need
     // to schedule something.
-    juce::SortedSet<int> incoming_notes_;
+    NoteSet incoming_notes_;
 
     // Has incoming_notes_ changed since the last
     // time we called the note picking algoirthm ?
@@ -142,7 +144,8 @@ private:
     int64 get_ticks() const;
 
     // Notes we are waiting to send the note-on for.
-    juce::Array<schedule> scheduled_notes_;
+    // A juce::Array gives back storage when something is removed.
+    std::vector<schedule> scheduled_notes_;
 
 
     void update_algorithm(int new_algo);

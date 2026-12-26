@@ -56,10 +56,9 @@ void PluginProcessor::prepareToPlay (double sampleRate, int) {
 
     // The audio thread should not have to allocate.
     new_buffer_.ensureSize(32768);
-    incoming_notes_.ensureStorageAllocated(128);
     active_notes_.ensureStorageAllocated(256);
     new_notes_.ensureStorageAllocated(256);
-    scheduled_notes_.ensureStorageAllocated(16);
+    scheduled_notes_.reserve(16);
 
     DBGLOG("HiResTimer = ", juce::Time::getHighResolutionTicksPerSecond())
 
@@ -231,7 +230,8 @@ void PluginProcessor::schedule_note(double current_pos, double slot_number,
 
     if (sched_start >= current_pos ) {
         last_scheduled_slot_number_ = slot_number;
-        scheduled_notes_.addUsingDefaultSort({slot_number, sched_start});
+        scheduled_notes_.push_back({slot_number, sched_start});
+        std::sort(scheduled_notes_.begin(), scheduled_notes_.end());
         DBGLOG("--- scheduling slot ", slot_number, " @ ", sched_start);
     } else if (can_advance) {
         // try again without advance
@@ -248,7 +248,7 @@ void PluginProcessor::reset_data(bool clear_incoming) {
     DBGLOG("   reset_data called");
 
     last_scheduled_slot_number_ = no_position;
-    scheduled_notes_.clearQuick();
+    scheduled_notes_.clear();
     //active_notes_.clearQuick();
 
     if (clear_incoming) {
@@ -489,7 +489,7 @@ void PluginProcessor::processMidi(int sample_count, int64 tick_count,
                     DBGLOG("--- Adding msg to buffer at offset ", offset);
                     midiBuffer.addEvent(*msg, offset);
                 }
-                scheduled_notes_.remove(0);
+                scheduled_notes_.erase(scheduled_notes_.begin());
             } else {
                 break;
             }

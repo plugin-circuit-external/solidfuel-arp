@@ -13,6 +13,7 @@
 #pragma once
 
 #include "../AlgorithmEnum.hpp"
+#include "../FixedSortedSet.hpp"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 
@@ -22,7 +23,7 @@ public:
 
     AlgorithmBase() = default;
 
-    virtual int getNextNote(double timeline_slot, const juce::SortedSet<int> &notes, bool notes_changed)  = 0;
+    virtual int getNextNote(double timeline_slot, const NoteSet &notes, bool notes_changed)  = 0;
 
     virtual void reset() {
     }

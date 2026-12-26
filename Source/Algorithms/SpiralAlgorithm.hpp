@@ -70,7 +70,7 @@ public :
         clock_ = 0;
     }
 
-    int getNextNote(double slot, const juce::SortedSet<int> &notes, bool notes_changed) override {
+    int getNextNote(double slot, const NoteSet &notes, bool notes_changed) override {
 
         update_parameters();
 
@@ -120,7 +120,7 @@ public :
         }
 
 
-        int map_index = clock_ % index_map_.size();
+        int map_index = wrapped(clock_, index_map_.size());
         int index = index_map_[map_index];
         DBGLOG("   GNN : map_index = ", map_index, "; index = ", index)
 

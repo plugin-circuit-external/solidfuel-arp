@@ -29,7 +29,7 @@ class RandomAlgorithm : public AlgorithmBase {
     juce::int64 seed_;
     bool replace_;
 
-    juce::SortedSet<int> available_notes;
+    NoteSet available_notes;
 
     int last_note = -1;
 
@@ -50,15 +50,14 @@ public:
     Algorithm get_algo() const override { return Algorithm:: Random; }
 
 
-    int getNextNote(double timeline_slot, const juce::SortedSet<int> &notes, bool notes_changed) override {
+    int getNextNote(double timeline_slot, const NoteSet &notes, bool notes_changed) override {
 
         DBGLOG("Random GETNEXTNOTE called slot = ", int(timeline_slot), " changed = ", notes_changed)
 
         update_parameters();
 
         if (notes_changed || available_notes.isEmpty()) {
-            available_notes.clearQuick();
-            available_notes.addSet(notes);
+            available_notes = notes;
         }
 
         int num_notes = available_notes.size();
@@ -70,7 +69,7 @@ public:
         
         if ( num_notes == 1 ) {
             last_note = available_notes[0];
-            available_notes.clear();
+            available_notes.clearQuick();
             return last_note;
         }
 
@@ -92,7 +91,7 @@ private :
     }
 
 
-    int getRandom(double slot, int note_to_avoid, const juce::SortedSet<int> & notes) {
+    int getRandom(double slot, int note_to_avoid, const NoteSet & notes) {
 
 
         HashRandom rng{"Note", seed_, slot};

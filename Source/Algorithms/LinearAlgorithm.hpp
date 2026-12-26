@@ -47,7 +47,7 @@ public :
 
     Algorithm get_algo() const override { return Algorithm::Linear; }
 
-    int getNextNote(double slot, const juce::SortedSet<int> &notes, bool notes_changed) override {
+    int getNextNote(double slot, const NoteSet &notes, bool notes_changed) override {
 
         DBGLOG("Linear GETNEXTNOTE called slot = ", int(slot), " changed = ", notes_changed)
 
@@ -84,7 +84,7 @@ public :
             // -2 because we don't want to repeat the top and bottom.
             auto cycle_length = 2 * note_count - 2;
 
-            index = clock % cycle_length;
+            index = wrapped(clock, cycle_length);
             DBGLOG("   GNN zigzag cl = ", cycle_length, " index1 = ", index )
             auto correction = ((index - (note_count-1))*2);
             auto condition = index >= note_count;
@@ -92,7 +92,7 @@ public :
             DBGLOG("   GNN zigzag" , " corr = ", correction, " cond = ", condition, " index = ", index)
 
         } else {
-            index = clock % note_count;
+            index = wrapped(clock, note_count);
         }
 
         if (direction == LinearParameters::Direction::Down) {
